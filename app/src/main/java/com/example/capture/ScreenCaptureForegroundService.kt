@@ -17,6 +17,7 @@ import androidx.core.app.ServiceCompat
 import com.example.AstraApplication
 import com.example.MainActivity
 import com.example.R
+import com.example.core.security.SensitiveDataRedactor
 
 /**
  * Foreground service hosting the MediaProjection session (required by Android 10–16+).
@@ -30,25 +31,21 @@ class ScreenCaptureForegroundService : Service() {
         val app = application as? AstraApplication
         val captureManager = app?.container?.screenCaptureManager
 
-        when (intent?.action) {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        when (intent.action) {
             ACTION_STOP -> {
-                captureManager?.stopSession()
+                captureManager?.stopSession(stopService = false)
                 app?.container?.assistantController?.onCaptureStoppedExternally()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
                 return START_NOT_STICKY
             }
 
             ACTION_START -> {
-                ensureChannel()
-                val notification = buildNotification()
-                val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                } else {
-                    0
-                }
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
-
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
                 @Suppress("DEPRECATION")
                 val dataIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -57,19 +54,54 @@ class ScreenCaptureForegroundService : Service() {
                     intent.getParcelableExtra(EXTRA_DATA_INTENT)
                 }
 
-                if (resultCode == Activity.RESULT_OK && dataIntent != null && captureManager != null) {
-                    val started = captureManager.startSession(resultCode, dataIntent)
-                    if (!started) {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
+                if (resultCode != Activity.RESULT_OK || dataIntent == null || captureManager == null) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+
+                val promoted = runCatching {
+                    ensureChannel()
+                    val notification = buildNotification()
+                    val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    } else {
+                        0
                     }
-                } else {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
+                    true
+                }.getOrElse { err ->
+                    SensitiveDataRedactor.safeLogError(TAG, "Failed to start MediaProjection foreground service", err)
+                    captureManager.reportStartError(
+                        "Android could not start screen capture foreground service (${err.javaClass.simpleName}). Please retry from the Astra app."
+                    )
+                    false
+                }
+
+                if (!promoted) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+
+                val started = captureManager.startSession(resultCode, dataIntent)
+                if (!started) {
+                    runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                     stopSelf()
                 }
             }
+
+            else -> {
+                stopSelf()
+            }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        val app = application as? AstraApplication
+        app?.container?.screenCaptureManager?.stopSession(stopService = false)
+        app?.container?.assistantController?.onCaptureStoppedExternally()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -80,7 +112,7 @@ class ScreenCaptureForegroundService : Service() {
 
     override fun onDestroy() {
         val app = application as? AstraApplication
-        app?.container?.screenCaptureManager?.stopSession()
+        app?.container?.screenCaptureManager?.stopSession(stopService = false)
         super.onDestroy()
     }
 
@@ -121,6 +153,7 @@ class ScreenCaptureForegroundService : Service() {
     }
 
     companion object {
+        private const val TAG = "ScreenCaptureFGS"
         private const val CHANNEL_ID = "astra_screen_capture_channel"
         private const val NOTIFICATION_ID = 4101
         const val ACTION_START = "com.example.capture.ACTION_START"
@@ -128,24 +161,29 @@ class ScreenCaptureForegroundService : Service() {
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_DATA_INTENT = "extra_data_intent"
 
-        fun start(context: Context, resultCode: Int, data: Intent) {
+        fun start(context: Context, resultCode: Int, data: Intent): Boolean {
             val intent = Intent(context, ScreenCaptureForegroundService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_RESULT_CODE, resultCode)
                 putExtra(EXTRA_DATA_INTENT, data)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            return runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            }.getOrElse { err ->
+                SensitiveDataRedactor.safeLogError(TAG, "startForegroundService rejected", err)
+                false
             }
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, ScreenCaptureForegroundService::class.java).apply {
-                action = ACTION_STOP
+            runCatching {
+                context.stopService(Intent(context, ScreenCaptureForegroundService::class.java))
             }
-            context.startService(intent)
         }
     }
 }

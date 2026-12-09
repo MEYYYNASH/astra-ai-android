@@ -61,19 +61,20 @@ class FloatingAssistantController {
         val intent = Intent(context, FloatingAssistantService::class.java).apply {
             action = FloatingAssistantService.ACTION_SHOW
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
-        }
-        return true
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+            true
+        }.getOrDefault(false)
     }
 
     fun stopOverlay(context: Context) {
-        val intent = Intent(context, FloatingAssistantService::class.java).apply {
-            action = FloatingAssistantService.ACTION_HIDE
+        runCatching {
+            context.stopService(Intent(context, FloatingAssistantService::class.java))
         }
-        context.startService(intent)
     }
 }
 
@@ -109,11 +110,15 @@ class FloatingAssistantService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = application as? AstraApplication
-        when (intent?.action) {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        when (intent.action) {
             ACTION_HIDE -> {
                 app?.container?.floatingAssistantController?.setRunning(false)
                 removeOverlayView()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -123,19 +128,28 @@ class FloatingAssistantService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                ensureChannel()
-                val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                } else {
-                    0
+                val promoted = runCatching {
+                    ensureChannel()
+                    val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    } else {
+                        0
+                    }
+                    ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), serviceType)
+                    true
+                }.getOrDefault(false)
+                if (!promoted) {
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), serviceType)
                 if (rootView == null) {
                     attachOverlayView()
                     observeAssistantState()
                 }
                 app?.container?.floatingAssistantController?.setRunning(true)
             }
+
+            else -> stopSelf()
         }
         return START_NOT_STICKY
     }

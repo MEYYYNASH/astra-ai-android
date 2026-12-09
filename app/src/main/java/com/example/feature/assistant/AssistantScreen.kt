@@ -98,8 +98,10 @@ fun AssistantScreen(
     ) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
-            ScreenCaptureForegroundService.start(context, result.resultCode, data)
-            onCaptureApproved()
+            val started = ScreenCaptureForegroundService.start(context, result.resultCode, data)
+            if (started) {
+                onCaptureApproved()
+            }
         }
     }
 
@@ -107,7 +109,7 @@ fun AssistantScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) {
         onRefreshPermissions()
-        mediaProjectionLauncher.launch(onCreateCaptureIntent())
+        runCatching { mediaProjectionLauncher.launch(onCreateCaptureIntent()) }
     }
 
     // Zero-permission Android Photo Picker (Play-policy compliant)

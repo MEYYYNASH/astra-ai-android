@@ -256,7 +256,7 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Safely test OCR, verification, floating overlay, and accessibility auto-selection on synthetic questions.",
+                            text = "Safely test OCR, verification, floating overlay, and assisted copy mode on synthetic questions.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
