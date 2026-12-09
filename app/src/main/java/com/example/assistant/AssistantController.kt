@@ -4,8 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import com.example.accessibility.SelectionCoordinator
-import com.example.accessibility.SelectionResult
 import com.example.ai.AIProviderManager
 import com.example.capture.ScreenCaptureForegroundService
 import com.example.capture.ScreenCaptureManager
@@ -55,7 +53,7 @@ class AssistantController(
     private val preferencesRepository: AstraPreferencesRepository,
     private val credentialVault: CredentialVault,
     private val floatingAssistantController: FloatingAssistantController,
-    private val selectionCoordinator: SelectionCoordinator = SelectionCoordinator()
+    private val selectionCoordinator: SelectionCoordinator = SelectionCoordinator(context)
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -275,10 +273,10 @@ class AssistantController(
             _uiState.update {
                 it.copy(
                     stage = AssistantStage.SELECTING,
-                    selectionOutcome = "Re-verifying visible question & accessibility node..."
+                    selectionOutcome = "Copying verified answer to clipboard..."
                 )
             }
-            when (val res = selectionCoordinator.executeAutoSelectionIfEligible(question, answer)) {
+            when (val res = selectionCoordinator.executeAssistedCopyIfEligible(question, answer)) {
                 is SelectionResult.VerifiedSuccess -> {
                     _uiState.update {
                         it.copy(
@@ -291,7 +289,7 @@ class AssistantController(
                     _uiState.update {
                         it.copy(
                             stage = AssistantStage.AWAITING_CONFIRMATION,
-                            selectionOutcome = "Manual fallback: ${res.reason}"
+                            selectionOutcome = "Manual mode: ${res.reason}"
                         )
                     }
                 }

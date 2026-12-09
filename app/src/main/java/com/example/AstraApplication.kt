@@ -2,9 +2,9 @@ package com.example
 
 import android.app.Application
 import android.content.Context
-import com.example.accessibility.SelectionCoordinator
 import com.example.ai.AIProviderManager
 import com.example.assistant.AssistantController
+import com.example.assistant.SelectionCoordinator
 import com.example.capture.ScreenCaptureManager
 import com.example.core.security.CredentialVault
 import com.example.core.security.EncryptedKeystoreVault
@@ -50,7 +50,7 @@ class AstraAppContainer(context: Context) {
     val verificationEngine = AnswerVerificationEngine()
     val screenCaptureManager = ScreenCaptureManager(appContext)
     val floatingAssistantController = FloatingAssistantController()
-    val selectionCoordinator = SelectionCoordinator()
+    val selectionCoordinator = SelectionCoordinator(appContext)
 
     val assistantController = AssistantController(
         context = appContext,

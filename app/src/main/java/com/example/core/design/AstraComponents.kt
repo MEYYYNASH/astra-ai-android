@@ -331,7 +331,7 @@ fun AnswerResultCard(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                     ) {
-                        Text("Auto Select")
+                        Text("Copy Verified Answer")
                     }
                 } else {
                     Button(

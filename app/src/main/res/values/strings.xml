@@ -1,7 +1,5 @@
 <resources>
     <string name="app_name">Astra AI Answer</string>
-    <string name="accessibility_service_label">Astra Answer Selection</string>
-    <string name="accessibility_service_description">Optional assistant service used only when you enable Auto Mode to verify the current visible question and click a single uniquely matched answer option. Never interacts with password fields, payment screens, or protected apps.</string>
     <string name="notification_channel_capture">Screen Capture Session</string>
     <string name="notification_channel_overlay">Floating Assistant</string>
     <string name="notification_capture_title">Astra Screen Capture Active</string>

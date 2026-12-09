@@ -66,12 +66,12 @@ data class DetectedQuestion(
 @Serializable
 enum class SelectionMode(val displayName: String) {
     MANUAL("Manual Mode"),
-    AUTO("Auto Mode")
+    AUTO("Assisted Copy")
 }
 
 @Serializable
 enum class VerificationStatus(val displayName: String) {
-    ELIGIBLE_FOR_AUTO("Verified (Auto Eligible)"),
+    ELIGIBLE_FOR_AUTO("Verified (High Confidence)"),
     MANUAL_CONFIRMATION_REQUIRED("Manual Confirmation"),
     RESCAN_REQUIRED("Low Confidence — Rescan"),
     INVALID_AI_RESPONSE("Rejected — Invalid Choice"),

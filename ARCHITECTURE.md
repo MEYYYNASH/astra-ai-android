@@ -13,7 +13,7 @@ ScreenCaptureManager / Photo Picker
   -> AIProviderManager (Keystore BYOK lock check, PII redaction, live model discovery)
   -> AnswerVerificationEngine (choice ID mapping, uniqueness, 90%/70% policy)
   -> HistoryRepository (Room 6-entity local persistence)
-  -> Manual UI / SelectionCoordinator -> AstraAccessibilityService (optional verified click)
+  -> Manual UI / SelectionCoordinator (Play-Protect-safe Assisted Clipboard Copy)
 ```
 
 ## Module Packages (`com.example`)
@@ -28,6 +28,5 @@ ScreenCaptureManager / Photo Picker
 - `ai` — `AIProvider`, `GeminiProvider` (`x-goog-api-key`, `v1beta/models` live listing, low-latency & high-thinking), `OpenAICompatibleProvider`, `ClaudeProvider`, `CustomProvider`, `AIResponseParser`, `AIProviderManager`.
 - `capture` — `ScreenCaptureManager` & `ScreenCaptureForegroundService`.
 - `overlay` — `FloatingAssistantController` & `FloatingAssistantService`.
-- `accessibility` — `AstraAccessibilityService` & `SelectionCoordinator`.
-- `assistant` — `AssistantController`.
+- `assistant` — `AssistantController` & `SelectionCoordinator`.
 - `feature.*` & `navigation` — `HomeScreen`, `AssistantScreen`, `HistoryScreen`, `SettingsScreen`, `LocalTestQuizScreen`, adaptive `AstraAppShell`.

@@ -495,7 +495,7 @@ fun SettingsScreen(
 
         // 4. Permissions & System Capabilities
         item {
-            SettingsCard(title = "Overlay & Accessibility Permissions") {
+            SettingsCard(title = "Overlay & System Permissions") {
                 PermissionRow(
                     title = "Floating Assistant Overlay",
                     granted = permissions.overlayGranted,
@@ -503,11 +503,10 @@ fun SettingsScreen(
                     onAction = { context.startActivity(PermissionHelper.createOverlaySettingsIntent(context)) }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                PermissionRow(
-                    title = "Optional Auto-Selection Accessibility",
-                    granted = permissions.accessibilityEnabled,
-                    actionLabel = "Accessibility Settings",
-                    onAction = { context.startActivity(PermissionHelper.createAccessibilitySettingsIntent()) }
+                Text(
+                    text = "Astra does not request Accessibility Service or SMS permissions so APKs remain compatible with Google Play Protect.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

@@ -327,7 +327,7 @@ class FloatingAssistantService : Service() {
         if (rootView == null) return
         val statusPrefix = if (!state.isAiUnlocked) "🔒 AI Locked" else state.stage.overlayMessage
         statusLabel.text = "$statusPrefix • ${state.selectionMode.displayName}"
-        modeToggleButton.text = if (state.selectionMode == SelectionMode.AUTO) "Auto" else "Manual"
+        modeToggleButton.text = if (state.selectionMode == SelectionMode.AUTO) "Assist" else "Manual"
         pauseButton.text = if (state.isCapturePaused) "Resume" else "Pause"
 
         when {
@@ -348,7 +348,7 @@ class FloatingAssistantService : Service() {
                 answerDetail.text = state.selectionOutcome ?: ans.explanation
                 selectButton.isEnabled = ans.selectedChoiceIds.isNotEmpty()
                 selectButton.text = if (state.selectionMode == SelectionMode.AUTO && ans.autoSelectionAllowed) {
-                    "Auto Select"
+                    "Copy Answer"
                 } else {
                     "Manual Confirm"
                 }

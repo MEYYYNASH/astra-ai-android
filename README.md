@@ -1,6 +1,6 @@
 # Astra AI Answer
 
-Astra AI Answer is an Android on-screen AI question detection, OCR, multi-provider AI solving, and answer verification assistant built with Kotlin, Jetpack Compose, Material 3, Google ML Kit, Room, DataStore, Android Keystore, MediaProjection, WindowManager Overlay, and optional AccessibilityService selection.
+Astra AI Answer is an Android on-screen AI question detection, OCR, multi-provider AI solving, and answer verification assistant built with Kotlin, Jetpack Compose, Material 3, Google ML Kit, Room, DataStore, Android Keystore, MediaProjection, and WindowManager Overlay.
 
 ## Key Capabilities
 
@@ -9,7 +9,7 @@ Astra AI Answer is an Android on-screen AI question detection, OCR, multi-provid
 - **On-Demand Screen Capture & Zero-Permission Photo Picker**: Uses official Android `MediaProjection` + `VirtualDisplay` + `ImageReader` inside a visible `mediaProjection` Foreground Service, plus Android Photo Picker (`PickVisualMedia`) for screenshot imports without storage permissions.
 - **On-Device OCR & Question Detection**: Preprocesses low-contrast images, filters OS chrome, parses A–H / 1–8 / radio / checkbox / True–False / Fill-in-the-blank / Math / Grammar questions without assuming 4 choices, preserves screen bounds, and fingerprints questions to prevent duplicate requests.
 - **Independent Answer Verification Engine**: Maps returned choice IDs strictly against OCR choices, blocks stale or incomplete screens, and applies the confidence policy (`>= 90%` eligible for auto only when all checks pass, `70–89%` manual confirmation, `< 70%` rescan).
-- **Floating Assistant & Optional Auto Mode**: Draggable bubble with expandable panel, Manual Mode by default, and opt-in AccessibilityService auto-selection that verifies question identity, unique clickable nodes, protected-app blocks, and post-click state changes.
+- **Floating Assistant & Assisted Copy Mode**: Draggable bubble with expandable panel, Manual Mode by default, and Play-Protect-safe Assisted Copy Mode that automatically copies high-confidence verified answers to the clipboard without requesting `AccessibilityService`.
 - **Local Test Quiz Sandbox & GitHub Release Updater**: Includes a built-in synthetic test quiz and a GitHub Releases update checker with APK SHA-256 signing certificate verification.
 
 ## Documentation

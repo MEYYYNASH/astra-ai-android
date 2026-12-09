@@ -370,38 +370,21 @@ fun AssistantScreen(
                         FilterChip(
                             selected = preferences.selectionMode == SelectionMode.AUTO,
                             onClick = { onSelectMode(SelectionMode.AUTO) },
-                            label = { Text("Auto Mode (Accessibility)") },
+                            label = { Text("Assisted Copy Mode") },
                             modifier = Modifier.testTag("mode_auto_chip")
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     val modeHint = if (preferences.selectionMode == SelectionMode.AUTO) {
-                        if (permissions.accessibilityEnabled) {
-                            "Auto Mode active: only clicks when confidence >= 90%, all checks pass, and a unique clickable node matches. Falls back to Manual if uncertain."
-                        } else {
-                            "Accessibility service is currently disabled. Enable Astra Answer Selection in Android Accessibility settings or use Manual Mode."
-                        }
+                        "Assisted Copy Mode: when confidence is >= 90% and all verification checks pass, Astra automatically copies the verified answer to your clipboard so you can paste or select it quickly (no AccessibilityService required)."
                     } else {
                         "Manual Mode: Astra highlights the verified choice and explanation; you tap the answer yourself."
                     }
                     Text(
                         text = modeHint,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (preferences.selectionMode == SelectionMode.AUTO && !permissions.accessibilityEnabled) {
-                            AstraWarning
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (preferences.selectionMode == SelectionMode.AUTO && !permissions.accessibilityEnabled) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { context.startActivity(PermissionHelper.createAccessibilitySettingsIntent()) },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Open Accessibility Settings")
-                        }
-                    }
                 }
             }
         }
