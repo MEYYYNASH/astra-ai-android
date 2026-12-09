@@ -1,10 +1,27 @@
-name: Android Release Build
+name: Build APK & GitHub Release
 
 on:
   push:
+    branches:
+      - main
+      - master
     tags:
       - "v*.*.*"
+  pull_request:
+    branches:
+      - main
+      - master
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (optional, e.g. v1.0.0 — auto-generated if empty)"
+        required: false
+        default: ""
+      create_release:
+        description: "Publish a GitHub Release with the built APK"
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: write
@@ -23,55 +40,127 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Accept Android SDK Licenses & Ensure API 36.1
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0" || true
+          fi
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run JVM and Robolectric Unit Tests
-        run: ./gradlew :app:testDebugUnitTest
+      - name: Prepare Gradle Wrapper & Ephemeral CI Debug Keystore
+        run: |
+          chmod +x gradlew
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
-      - name: Decode Release Keystore from Secrets
+      - name: Run Unit & Robolectric Tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Determine Signing Mode & Build APK
+        id: build_apk
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is not configured."
-            exit 1
-          fi
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
-
-      - name: Build Signed Release APK
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease
-
-      - name: Generate Version Metadata and SHA-256 Checksum
-        id: meta
         run: |
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          VERSION_NAME="${GITHUB_REF_NAME:-v1.0.0}"
           VERSION_CODE=$(grep -E "versionCode\s*=" app/build.gradle.kts | head -n 1 | grep -oE "[0-9]+")
-          SHA256=$(sha256sum "$APK_PATH" | awk '{print $1}')
-          echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "version_code=${VERSION_CODE:-1}" >> "$GITHUB_OUTPUT"
-          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
-          cat <<EOF > release-notes.md
-          ## Astra AI Answer ${VERSION_NAME}
-          - versionCode: ${VERSION_CODE:-1}
-          - APK SHA-256: \`${SHA256}\`
-          - Built and verified via GitHub Actions with automated unit tests.
-          EOF
+          VERSION_NAME=$(grep -E "versionName\s*=" app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE="${VERSION_CODE:-1}"
+          VERSION_NAME="${VERSION_NAME:-1.0}"
 
-      - name: Remove Temporary Keystore File
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            RELEASE_TAG="${{ github.event.inputs.release_tag }}"
+          else
+            RELEASE_TAG="v${VERSION_NAME}-build.${GITHUB_RUN_NUMBER}"
+          fi
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Release signing secrets detected. Building signed Release APK..."
+            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > my-upload-key.jks
+            export KEYSTORE_PATH="${GITHUB_WORKSPACE}/my-upload-key.jks"
+            ./gradlew :app:assembleRelease --stacktrace
+            RAW_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+            BUILD_VARIANT="release"
+            IS_PRERELEASE="false"
+          else
+            echo "Release signing secrets not set. Building installable Debug APK..."
+            ./gradlew :app:assembleDebug --stacktrace
+            RAW_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+            BUILD_VARIANT="debug"
+            IS_PRERELEASE="true"
+          fi
+
+          if [ -z "$RAW_APK" ] || [ ! -f "$RAW_APK" ]; then
+            echo "ERROR: APK output not found!"
+            exit 1
+          fi
+
+          mkdir -p dist
+          FINAL_APK="dist/astra-ai-answer-${RELEASE_TAG}-${BUILD_VARIANT}.apk"
+          cp "$RAW_APK" "$FINAL_APK"
+          SHA256=$(sha256sum "$FINAL_APK" | awk '{print $1}')
+          echo "${SHA256}  $(basename "$FINAL_APK")" > dist/SHA256SUMS.txt
+
+          echo "apk_path=$FINAL_APK" >> "$GITHUB_OUTPUT"
+          echo "checksum_path=dist/SHA256SUMS.txt" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "build_variant=$BUILD_VARIANT" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Astra AI Answer ${RELEASE_TAG}"
+            echo ""
+            echo "- **Build variant:** \`${BUILD_VARIANT}\`"
+            echo "- **versionName:** \`${VERSION_NAME}\`"
+            echo "- **versionCode:** ${VERSION_CODE}"
+            echo "- **APK SHA-256:** \`${SHA256}\`"
+            echo "- **Tests:** JVM & Robolectric unit test suite passed"
+            if [ "$BUILD_VARIANT" = "debug" ]; then
+              echo ""
+              echo "> Built with an ephemeral CI debug keystore because \`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` repository secrets are not configured yet. Add those secrets for production-signed release APKs."
+            fi
+          } > dist/release-notes.md
+
+      - name: Clean Up Temporary Keystore Files
         if: always()
         run: rm -f my-upload-key.jks
 
+      - name: Upload APK Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: astra-ai-answer-${{ steps.build_apk.outputs.release_tag }}-${{ steps.build_apk.outputs.build_variant }}
+          path: |
+            ${{ steps.build_apk.outputs.apk_path }}
+            ${{ steps.build_apk.outputs.checksum_path }}
+          retention-days: 30
+
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release != 'false')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.version_name }}
-          body_path: release-notes.md
+          tag_name: ${{ steps.build_apk.outputs.release_tag }}
+          name: Astra AI Answer ${{ steps.build_apk.outputs.release_tag }}
+          body_path: dist/release-notes.md
+          prerelease: ${{ steps.build_apk.outputs.is_prerelease == 'true' }}
           files: |
-            ${{ steps.meta.outputs.apk_path }}
+            ${{ steps.build_apk.outputs.apk_path }}
+            ${{ steps.build_apk.outputs.checksum_path }}
