@@ -1,0 +1,6 @@
+{
+  "name": "Astra AI Answer",
+  "description": "On-screen AI question detection and answering assistant with OCR, multi-provider AI solving, answer verification, floating overlay, and optional accessibility selection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

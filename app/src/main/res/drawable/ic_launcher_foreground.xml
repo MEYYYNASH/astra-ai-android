@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Optical scanner corner brackets inside 66dp safe zone -->
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M30,30h12v4h-8v8h-4z M66,30h12v12h-4v-8h-8z M30,66h4v8h8v4h-12z M74,66h4v12h-12v-4h8z" />
+    <!-- Precision Astra 4-point star emblem -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,28 L60.5,47.5 L80,54 L60.5,60.5 L54,80 L47.5,60.5 L28,54 L47.5,47.5 Z" />
+    <!-- Inner violet-blue core diamond -->
+    <path
+        android:fillColor="#7C3AED"
+        android:pathData="M54,46 L62,54 L54,62 L46,54 Z" />
+</vector>
