@@ -6,7 +6,8 @@ on:
       - main
       - master
     tags:
-      - "v*.*.*"
+      - "v*"
+      - "[0-9]*.[0-9]*"
   pull_request:
     branches:
       - main
@@ -14,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (optional, e.g. v1.0.0 — auto-generated if empty)"
+        description: "Release tag (e.g. v1.0.0 or 1.0.0)"
         required: false
-        default: ""
+        default: "v1.0.0"
       create_release:
         description: "Publish a GitHub Release with the built APK"
         type: boolean
@@ -80,14 +81,14 @@ jobs:
           VERSION_CODE=$(grep -E "versionCode\s*=" app/build.gradle.kts | head -n 1 | grep -oE "[0-9]+")
           VERSION_NAME=$(grep -E "versionName\s*=" app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
           VERSION_CODE="${VERSION_CODE:-1}"
-          VERSION_NAME="${VERSION_NAME:-1.0}"
+          VERSION_NAME="${VERSION_NAME:-1.0.0}"
 
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             RELEASE_TAG="${GITHUB_REF_NAME}"
-          elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
+          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.release_tag }}" ]; then
             RELEASE_TAG="${{ github.event.inputs.release_tag }}"
           else
-            RELEASE_TAG="v${VERSION_NAME}-build.${GITHUB_RUN_NUMBER}"
+            RELEASE_TAG="v${VERSION_NAME}"
           fi
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
@@ -103,7 +104,7 @@ jobs:
             ./gradlew :app:assembleDebug --stacktrace
             RAW_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
             BUILD_VARIANT="debug"
-            IS_PRERELEASE="true"
+            IS_PRERELEASE="false"
           fi
 
           if [ -z "$RAW_APK" ] || [ ! -f "$RAW_APK" ]; then
@@ -136,7 +137,7 @@ jobs:
             echo "- **Tests:** JVM & Robolectric unit test suite passed"
             if [ "$BUILD_VARIANT" = "debug" ]; then
               echo ""
-              echo "> Built with an ephemeral CI debug keystore because \`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` repository secrets are not configured yet. Add those secrets for production-signed release APKs."
+              echo "> Built with a CI debug keystore because \`ANDROID_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, and \`KEY_PASSWORD\` repository secrets are not configured yet. Add those secrets for production-signed release APKs."
             fi
           } > dist/release-notes.md
 
@@ -154,13 +155,13 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release != 'false')
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.event.inputs.create_release != 'false')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.build_apk.outputs.release_tag }}
           name: Astra AI Answer ${{ steps.build_apk.outputs.release_tag }}
           body_path: dist/release-notes.md
-          prerelease: ${{ steps.build_apk.outputs.is_prerelease == 'true' }}
+          make_latest: true
           files: |
             ${{ steps.build_apk.outputs.apk_path }}
             ${{ steps.build_apk.outputs.checksum_path }}
