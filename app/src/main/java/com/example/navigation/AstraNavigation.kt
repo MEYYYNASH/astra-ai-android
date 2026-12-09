@@ -259,7 +259,7 @@ fun AstraAppShell(
                                 onRedactSensitiveChange = { viewModel.setRedactSensitiveData(it) },
                                 onSaveImageHistoryChange = { viewModel.setSaveImageHistory(it) },
                                 onGithubRepoChange = { viewModel.setGithubOwnerRepo(it) },
-                                onCheckUpdates = { viewModel.checkForUpdates() },
+                                onCheckUpdates = { repo -> viewModel.checkForUpdates(repo) },
                                 onDownloadUpdate = { viewModel.downloadReleaseApk(it) },
                                 onOpenReleasePage = { viewModel.openReleasePage(it) },
                                 onClearAllData = { viewModel.clearAllApplicationData() }

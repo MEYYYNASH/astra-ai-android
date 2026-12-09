@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -25,31 +26,91 @@ import java.security.MessageDigest
 class GitHubReleaseRepository(
     private val client: OkHttpClient = SafeHttpClientFactory.create(25L)
 ) {
-    private val versionCodeRegex = Regex("(?i)versionCode\\s*[:=]\\s*(\\d+)")
+    private val versionCodeRegex = Regex("(?i)versionCode[^0-9\\r\\n]{1,10}(\\d+)")
     private val repoPattern = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
+    fun normalizeOwnerRepo(rawInput: String): String {
+        var value = rawInput.trim()
+        if (value.isEmpty()) return ""
+        value = value
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("www.")
+            .removePrefix("github.com/")
+            .trim('/')
+        val segments = value.split('/').filter { it.isNotBlank() }
+        if (segments.size < 2) return value
+        val owner = segments[0]
+        val repo = segments[1].removeSuffix(".git")
+        return "$owner/$repo"
+    }
+
     suspend fun fetchLatestRelease(ownerRepo: String): Result<ReleaseInfo> = withContext(Dispatchers.IO) {
-        val cleanRepo = ownerRepo.trim()
+        val cleanRepo = normalizeOwnerRepo(ownerRepo)
+        if (cleanRepo.isBlank()) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Enter your GitHub repository (owner/repo or full GitHub URL) above first.")
+            )
+        }
         if (!repoPattern.matches(cleanRepo)) {
-            return@withContext Result.failure(IllegalArgumentException("Invalid GitHub repository format. Use owner/repo."))
+            return@withContext Result.failure(
+                IllegalArgumentException("Invalid GitHub repository format. Use owner/repo or https://github.com/owner/repo.")
+            )
         }
         runCatching {
-            val request = Request.Builder()
-                .url("https://api.github.com/repos/$cleanRepo/releases/latest")
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "AstraAIAnswer/${BuildConfig.VERSION_NAME}")
-                .get()
-                .build()
-
-            client.executeCancellable(request).use { response ->
+            val latestRequest = buildGitHubRequest("https://api.github.com/repos/$cleanRepo/releases/latest")
+            client.executeCancellable(latestRequest).use { response ->
                 val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    throw IllegalStateException("GitHub Releases returned HTTP ${response.code}")
+                when {
+                    response.isSuccessful -> return@runCatching parseReleaseJson(body)
+                    response.code == 403 -> throw IllegalStateException(
+                        "GitHub API rate limit reached (HTTP 403). Wait a few minutes and try again."
+                    )
+                    response.code != 404 -> throw IllegalStateException(
+                        "GitHub Releases returned HTTP ${response.code}."
+                    )
                 }
-                parseReleaseJson(body)
+            }
+
+            // Fallback: /releases/latest returns 404 when only prereleases exist or no release is marked Latest.
+            val listRequest = buildGitHubRequest("https://api.github.com/repos/$cleanRepo/releases?per_page=5")
+            client.executeCancellable(listRequest).use { response ->
+                val body = response.body?.string().orEmpty()
+                when {
+                    response.isSuccessful -> {
+                        val array = JSONArray(body)
+                        for (i in 0 until array.length()) {
+                            val obj = array.optJSONObject(i) ?: continue
+                            if (!obj.optBoolean("draft", false)) {
+                                return@runCatching parseReleaseJson(obj.toString())
+                            }
+                        }
+                        throw IllegalStateException(
+                            "Repository '$cleanRepo' exists, but has no published GitHub Releases yet."
+                        )
+                    }
+                    response.code == 404 -> throw IllegalStateException(
+                        "Repository '$cleanRepo' was not found (HTTP 404). Make sure it is a public repo and check the owner/repo spelling above."
+                    )
+                    response.code == 403 -> throw IllegalStateException(
+                        "GitHub API rate limit reached (HTTP 403). Wait a few minutes and try again."
+                    )
+                    else -> throw IllegalStateException(
+                        "GitHub Releases returned HTTP ${response.code}."
+                    )
+                }
             }
         }
     }
+
+    private fun buildGitHubRequest(url: String): Request =
+        Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "AstraAIAnswer/${BuildConfig.VERSION_NAME}")
+            .get()
+            .build()
 
     internal fun parseReleaseJson(rawJson: String): ReleaseInfo {
         val root = JSONObject(rawJson)

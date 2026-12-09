@@ -101,7 +101,7 @@ fun SettingsScreen(
     onRedactSensitiveChange: (Boolean) -> Unit,
     onSaveImageHistoryChange: (Boolean) -> Unit,
     onGithubRepoChange: (String) -> Unit,
-    onCheckUpdates: () -> Unit,
+    onCheckUpdates: (String) -> Unit,
     onDownloadUpdate: (ReleaseInfo) -> Unit,
     onOpenReleasePage: (String) -> Unit,
     onClearAllData: () -> Unit,
@@ -554,7 +554,9 @@ fun SettingsScreen(
                         githubRepoDraft = it
                         onGithubRepoChange(it)
                     },
-                    label = { Text("GitHub Repository (owner/repo)") },
+                    label = { Text("GitHub Repository (owner/repo or URL)") },
+                    placeholder = { Text("your-username/astra-ai-answer") },
+                    supportingText = { Text("Auto-filled by GitHub Actions builds; repository must be public to check releases.") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
@@ -571,7 +573,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Button(
-                        onClick = onCheckUpdates,
+                        onClick = { onCheckUpdates(githubRepoDraft) },
                         modifier = Modifier.testTag("check_updates_button"),
                         shape = RoundedCornerShape(12.dp)
                     ) {

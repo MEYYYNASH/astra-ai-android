@@ -323,11 +323,15 @@ class AstraViewModel(
     }
 
     // GitHub Update Checker actions
-    fun checkForUpdates() {
+    fun checkForUpdates(repoOverride: String? = null) {
         viewModelScope.launch {
-            val repo = preferences.value.githubOwnerRepo
+            val rawRepo = repoOverride ?: preferences.value.githubOwnerRepo
+            val normalized = container.gitHubReleaseRepository.normalizeOwnerRepo(rawRepo)
+            if (normalized.isNotBlank() && normalized != preferences.value.githubOwnerRepo) {
+                container.preferencesRepository.setGithubOwnerRepo(normalized)
+            }
             _updateState.value = UpdateCheckState.Checking
-            _updateState.value = container.updateChecker.checkForUpdates(repo)
+            _updateState.value = container.updateChecker.checkForUpdates(rawRepo)
         }
     }
 

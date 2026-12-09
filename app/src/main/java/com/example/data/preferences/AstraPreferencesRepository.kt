@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.BuildConfig
 import com.example.domain.model.AIProviderType
 import com.example.domain.model.SelectionMode
 import com.example.ui.theme.ThemePreference
@@ -36,7 +37,7 @@ data class AstraPreferences(
     val redactSensitiveData: Boolean = true,
     val saveImageHistory: Boolean = false,
     val privacyAccepted: Boolean = false,
-    val githubOwnerRepo: String = "meyastra/astra-ai-answer"
+    val githubOwnerRepo: String = BuildConfig.DEFAULT_GITHUB_REPO
 ) {
     val activeModelId: String
         get() = selectedModelByProvider[activeProvider.id] ?: activeProvider.defaultModel
@@ -91,8 +92,18 @@ class AstraPreferencesRepository(private val context: Context) {
             redactSensitiveData = prefs[Keys.REDACT_SENSITIVE] ?: true,
             saveImageHistory = prefs[Keys.SAVE_IMAGE_HISTORY] ?: false,
             privacyAccepted = prefs[Keys.PRIVACY_ACCEPTED] ?: false,
-            githubOwnerRepo = prefs[Keys.GITHUB_REPO] ?: "meyastra/astra-ai-answer"
+            githubOwnerRepo = resolveGithubRepo(prefs[Keys.GITHUB_REPO])
         )
+    }
+
+    private fun resolveGithubRepo(saved: String?): String {
+        val buildDefault = BuildConfig.DEFAULT_GITHUB_REPO.trim()
+        val trimmed = saved?.trim().orEmpty()
+        return when {
+            trimmed.isEmpty() -> buildDefault
+            trimmed.equals(LEGACY_PLACEHOLDER_REPO, ignoreCase = true) && buildDefault.isNotEmpty() -> buildDefault
+            else -> trimmed
+        }
     }
 
     suspend fun setActiveProvider(provider: AIProviderType) {
@@ -165,5 +176,9 @@ class AstraPreferencesRepository(private val context: Context) {
 
     suspend fun clearAll() {
         context.astraDataStore.edit { it.clear() }
+    }
+
+    companion object {
+        private const val LEGACY_PLACEHOLDER_REPO = "meyastra/astra-ai-answer"
     }
 }
