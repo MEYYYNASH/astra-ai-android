@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.example.BuildConfig
 import com.example.ai.SafeHttpClientFactory
 import com.example.ai.executeCancellable
@@ -123,6 +125,7 @@ class GitHubReleaseRepository(
 
         var apkUrl: String? = null
         var apkName: String? = null
+        var apkSizeBytes = 0L
         val assets = root.optJSONArray("assets")
         if (assets != null) {
             for (i in 0 until assets.length()) {
@@ -132,6 +135,7 @@ class GitHubReleaseRepository(
                 if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("https://")) {
                     apkName = name
                     apkUrl = url
+                    apkSizeBytes = asset.optLong("size", 0L)
                     break
                 }
             }
@@ -144,7 +148,8 @@ class GitHubReleaseRepository(
             releaseNotes = releaseNotes,
             htmlUrl = htmlUrl,
             apkDownloadUrl = apkUrl,
-            apkFileName = apkName
+            apkFileName = apkName,
+            apkSizeBytes = apkSizeBytes
         )
     }
 
@@ -208,6 +213,7 @@ class ApkDownloader(
             }
             val totalBytes = body.contentLength().coerceAtLeast(1L)
             var downloaded = 0L
+            var lastPercent = -1
             val buffer = ByteArray(8 * 1024)
             body.byteStream().use { input ->
                 FileOutputStream(targetFile).use { output ->
@@ -217,7 +223,10 @@ class ApkDownloader(
                         output.write(buffer, 0, read)
                         downloaded += read
                         val percent = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                        emit(Result.success(DownloadStatus.Progress(percent)))
+                        if (percent != lastPercent) {
+                            lastPercent = percent
+                            emit(Result.success(DownloadStatus.Progress(percent)))
+                        }
                     }
                 }
             }
@@ -262,6 +271,42 @@ class ApkInstaller {
         }.getOrElse { err ->
             SignatureVerificationResult(false, "Signature check error: ${err.localizedMessage}")
         }
+    }
+
+    fun canRequestPackageInstalls(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+        } else {
+            true
+        }
+
+    fun createInstallUnknownAppsIntent(context: Context): Intent =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    fun launchSystemInstaller(context: Context, apkFilePath: String): Boolean {
+        val file = File(apkFilePath)
+        if (!file.exists()) return false
+        return runCatching {
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     fun openReleasePageInBrowser(context: Context, releaseUrl: String) {

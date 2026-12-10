@@ -4,8 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,15 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,14 +34,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.design.GlassCard
+import com.example.core.design.GlassPrimaryButton
+import com.example.core.design.GlassSecondaryButton
 import com.example.domain.model.AnswerChoice
 import com.example.domain.model.DetectedQuestion
 import com.example.domain.model.QuestionType
 import com.example.domain.model.ScreenBounds
 import com.example.ocr.QuestionFingerprinter
-import com.example.ui.theme.AstraError
-import com.example.ui.theme.AstraSuccess
+import com.example.ui.theme.AstraAccent
+import com.example.ui.theme.LocalAstraGlass
 import java.util.UUID
 
 data class SyntheticQuizItem(
@@ -91,16 +91,14 @@ private val syntheticQuizBank = listOf(
     )
 )
 
-/**
- * Dedicated local synthetic test quiz application for safe OCR, Floating Overlay,
- * Manual Mode, and Accessibility Auto-Selection verification without touching protected exams.
- */
 @Composable
 fun LocalTestQuizScreen(
     onBack: () -> Unit,
     onAnalyzeInAssistant: (DetectedQuestion) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(18.dp),
     modifier: Modifier = Modifier
 ) {
+    val glass = LocalAstraGlass.current
     var index by remember { mutableIntStateOf(0) }
     var selectedChoiceId by remember(index) { mutableStateOf<String?>(null) }
     var submitted by remember(index) { mutableStateOf(false) }
@@ -111,52 +109,62 @@ fun LocalTestQuizScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(contentPadding)
             .testTag("local_test_quiz_screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = glass.textPrimary
+                )
             }
             Spacer(modifier = Modifier.width(6.dp))
             Column {
                 Text(
-                    text = "Local Test Quiz Sandbox",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
+                    text = "Practice quiz",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = glass.textPrimary
                 )
                 Text(
-                    text = "Synthetic Question ${index + 1} of ${syntheticQuizBank.size}",
+                    text = "Question ${index + 1} of ${syntheticQuizBank.size} · ${current.type.displayName}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = glass.textMuted
                 )
             }
         }
 
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Q${current.number}. ${current.question}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+        GlassCard {
+            Text(
+                text = current.question,
+                style = MaterialTheme.typography.titleLarge,
+                color = glass.textPrimary
+            )
 
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 current.choices.forEach { (id, text) ->
                     val isSelected = selectedChoiceId == id
+                    val showCorrect = submitted && id == current.expectedChoiceId
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        shape = RoundedCornerShape(18.dp),
+                        color = when {
+                            showCorrect -> glass.answerScrim
+                            isSelected -> AstraAccent.copy(alpha = 0.16f)
+                            else -> glass.glassFill
                         },
-                        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                        border = BorderStroke(
+                            width = if (isSelected || showCorrect) 1.5.dp else 1.dp,
+                            color = when {
+                                showCorrect -> glass.success
+                                isSelected -> AstraAccent
+                                else -> glass.glassBorder
+                            }
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
                             .semantics { selected = isSelected }
                             .clickable {
                                 selectedChoiceId = id
@@ -165,59 +173,64 @@ fun LocalTestQuizScreen(
                             .testTag("quiz_choice_$id")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedChoiceId = id
-                                    submitted = false
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "$id. $text",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = "$id · $text",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = if (isSelected || showCorrect) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = glass.textPrimary,
+                                modifier = Modifier.weight(1f)
                             )
+                            if (showCorrect) {
+                                Text(
+                                    text = "Answer",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = glass.successText
+                                )
+                            }
                         }
                     }
                 }
+            }
 
-                if (submitted && selectedChoiceId != null) {
-                    val correct = selectedChoiceId == current.expectedChoiceId
-                    Text(
-                        text = if (correct) "Correct! Choice $selectedChoiceId verified." else "Selected $selectedChoiceId (expected ${current.expectedChoiceId}).",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (correct) AstraSuccess else AstraError
-                    )
-                }
+            if (submitted && selectedChoiceId != null) {
+                val correct = selectedChoiceId == current.expectedChoiceId
+                Text(
+                    text = if (correct) {
+                        "Choice $selectedChoiceId is correct."
+                    } else {
+                        "Selected $selectedChoiceId. Correct option is ${current.expectedChoiceId}."
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (correct) glass.successText else glass.warningText
+                )
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = { submitted = true },
-                        enabled = selectedChoiceId != null,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Check Answer")
-                    }
-                    OutlinedButton(
-                        onClick = { index = (index + 1) % syntheticQuizBank.size },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Next Question")
-                    }
-                }
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GlassPrimaryButton(
+                    text = "Check",
+                    enabled = selectedChoiceId != null,
+                    onClick = { submitted = true },
+                    modifier = Modifier.weight(1f)
+                )
+                GlassSecondaryButton(
+                    text = "Next",
+                    onClick = { index = (index + 1) % syntheticQuizBank.size },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
-        Button(
+        GlassPrimaryButton(
+            text = "Solve with Astra",
             onClick = {
                 val choices = current.choices.mapIndexed { idx, (id, text) ->
                     AnswerChoice(
@@ -244,13 +257,7 @@ fun LocalTestQuizScreen(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
-                .testTag("send_quiz_to_assistant_button"),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Analyze This Question in Assistant")
-        }
+                .testTag("send_quiz_to_assistant_button")
+        )
     }
 }

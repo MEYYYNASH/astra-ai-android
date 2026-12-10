@@ -6,6 +6,7 @@ import com.example.ai.AIProviderManager
 import com.example.assistant.AssistantController
 import com.example.assistant.SelectionCoordinator
 import com.example.capture.ScreenCaptureManager
+import com.example.core.feedback.AstraFeedbackEngine
 import com.example.core.security.CredentialVault
 import com.example.core.security.EncryptedKeystoreVault
 import com.example.core.update.ApkDownloader
@@ -51,6 +52,7 @@ class AstraAppContainer(context: Context) {
     val screenCaptureManager = ScreenCaptureManager(appContext)
     val floatingAssistantController = FloatingAssistantController()
     val selectionCoordinator = SelectionCoordinator(appContext)
+    val feedbackEngine = AstraFeedbackEngine(appContext)
 
     val assistantController = AssistantController(
         context = appContext,
@@ -62,7 +64,8 @@ class AstraAppContainer(context: Context) {
         preferencesRepository = preferencesRepository,
         credentialVault = credentialVault,
         floatingAssistantController = floatingAssistantController,
-        selectionCoordinator = selectionCoordinator
+        selectionCoordinator = selectionCoordinator,
+        feedbackEngine = feedbackEngine
     )
 
     val gitHubReleaseRepository = GitHubReleaseRepository()

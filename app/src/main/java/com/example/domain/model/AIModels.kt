@@ -159,7 +159,8 @@ data class ReleaseInfo(
     val releaseNotes: String,
     val htmlUrl: String,
     val apkDownloadUrl: String?,
-    val apkFileName: String?
+    val apkFileName: String?,
+    val apkSizeBytes: Long = 0L
 )
 
 sealed interface UpdateCheckState {

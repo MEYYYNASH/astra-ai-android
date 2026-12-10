@@ -2,31 +2,53 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Astra AI Answer Brand Palette
-val AstraBlue = Color(0xFF2563EB)
+// Island + Glass Design Spec Tokens
+val AstraAccent = Color(0xFF2563EB)
+val AstraAccent2 = Color(0xFF5B4BF0)
+
+// Keep legacy aliases pointing to spec tokens for seamless compatibility
+val AstraBlue = AstraAccent
 val AstraBlueLight = Color(0xFF60A5FA)
 val AstraBlueDark = Color(0xFF1D4ED8)
-val AstraViolet = Color(0xFF7C3AED)
-val AstraVioletLight = Color(0xFFA78BFA)
+val AstraViolet = AstraAccent2
+val AstraVioletLight = Color(0xFF818CF8)
 
-// Dark Theme Surfaces
-val AstraDarkBackground = Color(0xFF0B1020)
-val AstraDarkSurface = Color(0xFF151C2E)
-val AstraDarkSurfaceElevated = Color(0xFF1E293B)
-val AstraDarkOutline = Color(0xFF2D3A54)
-val AstraDarkText = Color(0xFFF8FAFC)
-val AstraDarkMuted = Color(0xFF94A3B8)
+// Ambient Background Glows
+val AstraGlowBlue = Color(0xFF1E3A8A)
+val AstraGlowViolet = Color(0xFF4C1D95)
 
-// Light Theme Surfaces
-val AstraLightBackground = Color(0xFFF4F7FC)
-val AstraLightSurface = Color(0xFFFFFFFF)
-val AstraLightSurfaceElevated = Color(0xFFEAF0FA)
+// Dark Theme Foundations
+val AstraDarkBackground = Color(0xFF070A16)
+val AstraDarkSurface = Color(0xFF0F1528)
+val AstraDarkSurfaceElevated = Color(0xFF172038)
+val AstraDarkGlassFill = Color(0x0FFFFFFF)        // White 6%
+val AstraDarkGlassBorder = Color(0x1FFFFFFF)      // White 12%
+val AstraDarkGlassHighlight = Color(0x2EFFFFFF)   // Top 1px inner specular highlight
+val AstraDarkText = Color(0xFFEEF1F8)
+val AstraDarkMuted = Color(0xFFA3ADC7)
+val AstraDarkOutline = Color(0xFF232C44)
+
+// Light Theme Foundations
+val AstraLightBackground = Color(0xFFEEF1F8)
+val AstraLightSurface = Color(0xFFF7F9FD)
+val AstraLightSurfaceElevated = Color(0xFFE3E9F5)
+val AstraLightGlassFill = Color(0x8CFFFFFF)       // White 55%
+val AstraLightGlassBorder = Color(0xB3FFFFFF)     // White 70%
+val AstraLightGlassHighlight = Color(0xE6FFFFFF)  // Crisp top highlight
+val AstraLightText = Color(0xFF0B1020)
+val AstraLightMuted = Color(0xFF4B5672)
 val AstraLightOutline = Color(0xFFCBD5E1)
-val AstraLightText = Color(0xFF0F172A)
-val AstraLightMuted = Color(0xFF475569)
 
-// Semantic Status Colors
-val AstraSuccess = Color(0xFF10B981)
+// Semantic Colors
+val AstraSuccess = Color(0xFF4ADE80)
+val AstraSuccessTextDark = Color(0xFF4ADE80)
+val AstraSuccessTextLight = Color(0xFF15803D)     // >= 4.5:1 contrast on light glass
 val AstraWarning = Color(0xFFF59E0B)
-val AstraError = Color(0xFFEF4444)
+val AstraWarningTextLight = Color(0xFFB45309)     // >= 4.5:1 contrast on light glass
+val AstraDanger = Color(0xFFEF4444)
+val AstraError = AstraDanger
 val AstraInfo = Color(0xFF38BDF8)
+
+// Status Island Surface (Black 82%)
+val AstraIslandSurface = Color(0xD1000000)
+val AstraIslandBorder = Color(0x24FFFFFF)

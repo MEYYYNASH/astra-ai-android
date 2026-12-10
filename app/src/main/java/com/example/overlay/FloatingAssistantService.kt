@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -256,9 +257,11 @@ class FloatingAssistantService : Service() {
                 prefsRepo.setScanZone(defaultZone)
             }
         }
-        val doneBtn = buildGlassButton("Lock Zone ✓", accentHex = "#2563EB") {
+        val doneBtn = buildGlassButton("Lock Zone", accentHex = "#2563EB") {
             serviceScope.launch {
                 prefsRepo.setScanZone(currentZone.copy(enabled = true))
+                val prefs = prefsRepo.preferencesFlow.first()
+                app.container.feedbackEngine.playZoneLocked(prefs)
                 overlayController.setEditingScanZone(false)
             }
         }
@@ -380,11 +383,11 @@ class FloatingAssistantService : Service() {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        scanButton = buildGlassButton("✦ Scan", accentHex = "#2563EB") {
+        scanButton = buildGlassButton("Scan", accentHex = "#2563EB") {
             animateButtonTap(scanButton)
             controller?.scanActiveScreen()
         }
-        selectButton = buildGlassButton("Copy Answer", accentHex = "#7C3AED") {
+        selectButton = buildGlassButton("Copy Answer", accentHex = "#5B4BF0") {
             animateButtonTap(selectButton)
             controller?.triggerSelectionFromOverlay()
         }
@@ -421,7 +424,7 @@ class FloatingAssistantService : Service() {
             controller?.toggleSelectionMode()
         }
 
-        val closeButton = buildGlassButton("✕", accentHex = "#991B1B") {
+        val closeButton = buildGlassButton("Hide", accentHex = "#991B1B") {
             overlayController?.stopOverlay(this)
         }
 
@@ -644,7 +647,7 @@ class FloatingAssistantService : Service() {
         statusLabel.text = "$statusPrefix • $zoneTag"
         zoomBadge.text = "${"%.1f".format(prefs.scanZoomFactor)}x ZOOM"
         zoomButton.text = "${"%.1f".format(prefs.scanZoomFactor)}x"
-        zoneButton.text = if (snapshot.editingZone) "Done" else if (prefs.scanZone.enabled) "Zone ✓" else "Zone"
+        zoneButton.text = if (snapshot.editingZone) "Done" else if (prefs.scanZone.enabled) "Zone on" else "Zone"
         zoneButton.background = GlassOverlayDrawables.createGlassChipBackground(
             this,
             selected = snapshot.editingZone || prefs.scanZone.enabled
@@ -668,8 +671,11 @@ class FloatingAssistantService : Service() {
 
             state.verifiedAnswer != null -> {
                 val ans = state.verifiedAnswer
-                val pct = (ans.confidence * 100).toInt()
-                answerTitle.text = "${ans.answerText}  ($pct%)"
+                val checksText = com.example.core.design.checksAgreementLabel(
+                    ans.verificationStatus,
+                    ans.autoSelectionAllowed
+                )
+                answerTitle.text = "${ans.answerText} — $checksText"
                 answerDetail.text = state.selectionOutcome ?: ans.explanation
                 selectButton.isEnabled = ans.selectedChoiceIds.isNotEmpty()
                 selectButton.alpha = if (selectButton.isEnabled) 1f else 0.5f

@@ -7,6 +7,7 @@ import android.net.Uri
 import com.example.ai.AIProviderManager
 import com.example.capture.ScreenCaptureForegroundService
 import com.example.capture.ScreenCaptureManager
+import com.example.core.feedback.AstraFeedbackEngine
 import com.example.core.security.CredentialVault
 import com.example.data.preferences.AstraPreferences
 import com.example.data.preferences.AstraPreferencesRepository
@@ -15,8 +16,10 @@ import com.example.domain.model.AIError
 import com.example.domain.model.AssistantStage
 import com.example.domain.model.AssistantUiState
 import com.example.domain.model.DetectedQuestion
+import com.example.domain.model.HistoryRecord
 import com.example.domain.model.SelectionMode
 import com.example.domain.model.VerificationStatus
+import com.example.domain.model.VerifiedAnswer
 import com.example.domain.verification.AnswerVerificationEngine
 import com.example.ocr.ImagePreprocessor
 import com.example.ocr.OCRManager
@@ -54,7 +57,8 @@ class AssistantController(
     private val preferencesRepository: AstraPreferencesRepository,
     private val credentialVault: CredentialVault,
     private val floatingAssistantController: FloatingAssistantController,
-    private val selectionCoordinator: SelectionCoordinator = SelectionCoordinator(context)
+    private val selectionCoordinator: SelectionCoordinator = SelectionCoordinator(context),
+    private val feedbackEngine: AstraFeedbackEngine = AstraFeedbackEngine(context)
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -168,6 +172,8 @@ class AssistantController(
                     selectionOutcome = null
                 )
             }
+            val prefs = preferencesRepository.preferencesFlow.first()
+            feedbackEngine.playScanCapture(prefs)
             val frameResult = try {
                 // Temporarily hide overlay & scan zone borders for ~90ms so they never contaminate OCR!
                 if (floatingAssistantController.isRunning.value) {
@@ -179,6 +185,7 @@ class AssistantController(
                 floatingAssistantController.setHiddenForCapture(false)
             }
             val bitmap = frameResult.getOrElse { err ->
+                feedbackEngine.playError(prefs)
                 _uiState.update {
                     it.copy(
                         stage = AssistantStage.ERROR,
@@ -224,6 +231,8 @@ class AssistantController(
                 }
                 return@launch
             }
+            val prefs = preferencesRepository.preferencesFlow.first()
+            feedbackEngine.playScanCapture(prefs)
             try {
                 runPipelineOnBitmap(bitmap, forceRescan = true)
             } finally {
@@ -246,6 +255,40 @@ class AssistantController(
     fun retryCurrentQuestion() {
         val current = _uiState.value.detectedQuestion ?: return
         solveDetectedQuestion(current, bypassCache = true)
+    }
+
+    fun loadHistoryRecord(record: HistoryRecord) {
+        val detected = DetectedQuestion(
+            id = record.questionId,
+            questionText = record.questionText,
+            choices = record.choices,
+            questionType = record.questionType,
+            detectedLanguage = record.language,
+            captureTimestamp = record.createdAt,
+            ocrConfidence = record.ocrConfidence
+        )
+        val verified = VerifiedAnswer(
+            questionId = record.questionId,
+            providerId = record.providerName,
+            modelId = record.modelName,
+            selectedChoiceIds = record.selectedChoiceIds,
+            answerText = record.answerText,
+            explanation = record.explanation,
+            confidence = record.confidence,
+            requiresReview = record.verificationStatus != VerificationStatus.ELIGIBLE_FOR_AUTO,
+            verificationStatus = record.verificationStatus,
+            autoSelectionAllowed = record.verificationStatus == VerificationStatus.ELIGIBLE_FOR_AUTO,
+            createdAt = record.createdAt
+        )
+        _uiState.update {
+            it.copy(
+                stage = AssistantStage.ANSWER_FOUND,
+                detectedQuestion = detected,
+                verifiedAnswer = verified,
+                errorMessage = null,
+                selectionOutcome = null
+            )
+        }
     }
 
     fun cancelActiveRequest() {
@@ -288,6 +331,8 @@ class AssistantController(
             }
             when (val res = selectionCoordinator.executeAssistedCopyIfEligible(question, answer)) {
                 is SelectionResult.VerifiedSuccess -> {
+                    val prefs = preferencesRepository.preferencesFlow.first()
+                    feedbackEngine.playAnswerCopied(prefs)
                     _uiState.update {
                         it.copy(
                             stage = AssistantStage.COMPLETED,
@@ -458,12 +503,15 @@ class AssistantController(
                         )
                     }
 
+                    feedbackEngine.playAnswerReceived(prefs, highConfidence = verified.autoSelectionAllowed)
+
                     if (prefs.selectionMode == SelectionMode.AUTO && verified.autoSelectionAllowed) {
                         attemptAutoSelection(question, verified)
                     }
                 },
                 onFailure = { err ->
                     val aiErr = err as? AIError
+                    feedbackEngine.playError(prefs)
                     _uiState.update {
                         it.copy(
                             stage = if (aiErr is AIError.ApiKeyMissing) AssistantStage.LOCKED_NO_KEY else AssistantStage.ERROR,

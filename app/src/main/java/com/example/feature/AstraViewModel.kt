@@ -266,6 +266,26 @@ class AstraViewModel(
         viewModelScope.launch { container.preferencesRepository.setGithubOwnerRepo(repo) }
     }
 
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setHapticFeedbackEnabled(enabled)
+            if (enabled) {
+                val prefs = container.preferencesRepository.preferencesFlow.first()
+                container.feedbackEngine.playZoneLocked(prefs.copy(hapticFeedbackEnabled = true, soundEffectsEnabled = false))
+            }
+        }
+    }
+
+    fun setSoundEffectsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            container.preferencesRepository.setSoundEffectsEnabled(enabled)
+            if (enabled) {
+                val prefs = container.preferencesRepository.preferencesFlow.first()
+                container.feedbackEngine.playZoneLocked(prefs.copy(hapticFeedbackEnabled = false, soundEffectsEnabled = true))
+            }
+        }
+    }
+
     // Assistant actions
     fun createScreenCaptureIntent() = container.screenCaptureManager.createConsentIntent()
     fun onCaptureSessionApproved() = container.assistantController.onCaptureStarted()
@@ -274,6 +294,7 @@ class AstraViewModel(
     fun scanActiveScreen(forceRescan: Boolean = false) = container.assistantController.scanActiveScreen(forceRescan)
     fun analyzeScreenshotUri(uri: Uri) = container.assistantController.analyzeImportedScreenshot(uri)
     fun solveDetectedQuestion(question: DetectedQuestion) = container.assistantController.solveDetectedQuestion(question)
+    fun openHistoryRecordInSolve(record: HistoryRecord) = container.assistantController.loadHistoryRecord(record)
     fun retryCurrentQuestion() = container.assistantController.retryCurrentQuestion()
     fun cancelActiveRequest() = container.assistantController.cancelActiveRequest()
     fun confirmManualSelection() = container.assistantController.markManualSelectionConfirmed()
@@ -363,9 +384,20 @@ class AstraViewModel(
                 container.preferencesRepository.setGithubOwnerRepo(normalized)
             }
             _updateState.value = UpdateCheckState.Checking
-            _updateState.value = container.updateChecker.checkForUpdates(rawRepo)
+            val result = container.updateChecker.checkForUpdates(rawRepo)
+            container.preferencesRepository.setLastUpdateCheckedAt(System.currentTimeMillis())
+            _updateState.value = result
         }
     }
+
+    fun canRequestPackageInstalls(): Boolean =
+        container.apkInstaller.canRequestPackageInstalls(appContext)
+
+    fun createInstallUnknownAppsIntent() =
+        container.apkInstaller.createInstallUnknownAppsIntent(appContext)
+
+    fun installDownloadedApk(filePath: String): Boolean =
+        container.apkInstaller.launchSystemInstaller(appContext, filePath)
 
     fun downloadReleaseApk(release: ReleaseInfo) {
         viewModelScope.launch {

@@ -1,439 +1,438 @@
 package com.example.feature.home
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Quiz
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.capture.ScreenCaptureForegroundService
 import com.example.core.design.AiLockedBanner
-import com.example.core.design.StatusPill
-import com.example.data.local.AIProviderEntity
+import com.example.core.design.GlassCard
+import com.example.core.design.GlassPrimaryButton
+import com.example.core.design.HeroScanButton
+import com.example.core.design.StaggeredEntrance
+import com.example.core.design.checksAgreementLabel
+import com.example.core.permissions.PermissionHelper
+import com.example.core.permissions.PermissionSnapshot
 import com.example.data.preferences.AstraPreferences
 import com.example.domain.model.AssistantUiState
 import com.example.domain.model.HistoryRecord
-import com.example.ui.theme.AstraBlue
-import com.example.ui.theme.AstraInfo
-import com.example.ui.theme.AstraSuccess
-import com.example.ui.theme.AstraViolet
-import com.example.ui.theme.AstraWarning
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.domain.model.VerificationStatus
+import com.example.ui.theme.AstraAccent
+import com.example.ui.theme.LocalAstraGlass
 
 @Composable
 fun HomeScreen(
     assistantState: AssistantUiState,
     preferences: AstraPreferences,
-    totalQuestions: Int,
+    permissions: PermissionSnapshot,
     recentQuestions: List<HistoryRecord>,
-    providerStats: List<AIProviderEntity>,
-    onStartAssistant: () -> Unit,
+    onCreateCaptureIntent: () -> Intent,
+    onCaptureApproved: () -> Unit,
+    onScanNowAndOpenSolve: () -> Unit,
+    onImportScreenshotAndOpenSolve: (Uri) -> Unit,
+    onStartOverlay: () -> Boolean,
+    onStopOverlay: () -> Unit,
+    onOpenRecordInSolve: (HistoryRecord) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenTestQuiz: () -> Unit,
+    onRefreshPermissions: () -> Unit,
+    contentPadding: PaddingValues = PaddingValues(18.dp),
     modifier: Modifier = Modifier
 ) {
-    val totalTokens = providerStats.sumOf { it.totalTokens }
-    val totalRequests = providerStats.sumOf { it.requestCount }
+    val context = LocalContext.current
+    val glass = LocalAstraGlass.current
+    var showCaptureConsentDialog by remember { mutableStateOf(false) }
+    var showOverlayDialog by remember { mutableStateOf(false) }
+
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            val started = ScreenCaptureForegroundService.start(context, result.resultCode, data)
+            if (started) {
+                onCaptureApproved()
+                onScanNowAndOpenSolve()
+            }
+        }
+    }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        onRefreshPermissions()
+        runCatching { mediaProjectionLauncher.launch(onCreateCaptureIntent()) }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onImportScreenshotAndOpenSolve(uri)
+    }
+
+    if (showCaptureConsentDialog) {
+        AlertDialog(
+            onDismissRequest = { showCaptureConsentDialog = false },
+            title = { Text("Screen capture") },
+            text = {
+                Text(
+                    "Astra captures a single frame only when you tap Scan. " +
+                        "Sensitive patterns are hidden before AI analysis, and you can stop anytime."
+                )
+            },
+            confirmButton = {
+                GlassPrimaryButton(
+                    text = "Continue",
+                    onClick = {
+                        showCaptureConsentDialog = false
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permissions.notificationsGranted) {
+                            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            runCatching { mediaProjectionLauncher.launch(onCreateCaptureIntent()) }
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showCaptureConsentDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showOverlayDialog) {
+        AlertDialog(
+            onDismissRequest = { showOverlayDialog = false },
+            title = { Text("Floating bubble") },
+            text = {
+                Text(
+                    "Show a movable glass bubble over other apps so you can scan questions and check answers without leaving the page."
+                )
+            },
+            confirmButton = {
+                GlassPrimaryButton(
+                    text = if (permissions.overlayGranted) "Turn on" else "Allow overlay",
+                    onClick = {
+                        showOverlayDialog = false
+                        if (!PermissionHelper.hasOverlayPermission(context)) {
+                            context.startActivity(PermissionHelper.createOverlaySettingsIntent(context))
+                        } else {
+                            onStartOverlay()
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showOverlayDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("home_screen"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header Branding
+        // Editorial Headline + single subline
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Brush.linearGradient(listOf(AstraBlue, AstraViolet))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = "Astra emblem",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "ASTRA AI ANSWER",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "On-Screen OCR & Verified AI Assistant",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            StaggeredEntrance(index = 0) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Point. Scan. Understand.",
+                        style = MaterialTheme.typography.displaySmall,
+                        color = glass.textPrimary
+                    )
+                    Text(
+                        text = "Read any on-screen question and verify the answer with your own AI key.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = glass.textMuted
+                    )
                 }
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("home_quick_settings_button")
+            }
+        }
+
+        // Hero Scan Button (128dp tall, 30dp radius, blue -> indigo gradient, 97% press spring)
+        item {
+            StaggeredEntrance(index = 1) {
+                HeroScanButton(
+                    label = if (assistantState.isCaptureActive && !assistantState.isCapturePaused) {
+                        "Scan screen"
+                    } else {
+                        "Start screen scan"
+                    },
+                    sublabel = if (assistantState.isCaptureActive) {
+                        if (preferences.scanZone.enabled) "Custom zone · ${"%.1f".format(preferences.scanZoomFactor)}x clarity"
+                        else "Capture ready · Tap to scan"
+                    } else {
+                        "On-demand capture"
+                    },
+                    icon = Icons.Filled.CenterFocusStrong,
+                    onClick = {
+                        if (assistantState.isCaptureActive && !assistantState.isCapturePaused) {
+                            onScanNowAndOpenSolve()
+                        } else {
+                            showCaptureConsentDialog = true
+                        }
+                    },
+                    modifier = Modifier.testTag("home_start_assistant_button")
+                )
+            }
+        }
+
+        // 2 Glass Tiles: Import image & Floating bubble
+        item {
+            StaggeredEntrance(index = 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = "Open Settings",
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-            }
-        }
-
-        // Welcome Hero & Primary Start Assistant CTA
-        item {
-            Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StatusPill(
-                            label = when {
-                                assistantState.isCaptureActive && !assistantState.isCapturePaused -> "Capture Active"
-                                assistantState.isCapturePaused -> "Capture Paused"
-                                else -> "Standby"
-                            },
-                            color = if (assistantState.isCaptureActive) AstraSuccess else AstraInfo
-                        )
-                        StatusPill(
-                            label = if (assistantState.isAiUnlocked) "Key Unlocked" else "AI Locked",
-                            color = if (assistantState.isAiUnlocked) AstraSuccess else AstraWarning
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = "Analyze questions without retyping.",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Capture on demand with MediaProjection or import a screenshot. Astra extracts choices with ML Kit OCR, queries your configured AI model, and independently validates every answer.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = onStartAssistant,
+                    GlassTileButton(
+                        icon = Icons.Filled.ImageSearch,
+                        title = "Import image",
+                        subtitle = "Pick a screenshot",
+                        active = false,
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("home_start_assistant_button"),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (assistantState.isCaptureActive) "Open Active Assistant" else "Start Assistant",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
+                            .weight(1f)
+                            .testTag("home_import_image_tile")
+                    )
+                    GlassTileButton(
+                        icon = Icons.Filled.Layers,
+                        title = "Floating bubble",
+                        subtitle = if (assistantState.isOverlayActive) "Active · Tap to hide" else "Scan over apps",
+                        active = assistantState.isOverlayActive,
+                        onClick = {
+                            if (assistantState.isOverlayActive) {
+                                onStopOverlay()
+                            } else {
+                                showOverlayDialog = true
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_floating_bubble_tile")
+                    )
                 }
             }
         }
 
-        // BYOK Lock Banner when no API key is configured
+        // Quiet API key setup prompt only when locked
         if (!assistantState.isAiUnlocked) {
             item {
-                AiLockedBanner(
-                    provider = preferences.activeProvider,
-                    onOpenSettings = onOpenSettings
-                )
+                StaggeredEntrance(index = 3) {
+                    AiLockedBanner(
+                        provider = preferences.activeProvider,
+                        onOpenSettings = onOpenSettings
+                    )
+                }
             }
         }
 
-        // Active Provider & Usage Stats Grid
+        // Recent section header
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                MetricCard(
-                    title = "Active AI Provider",
-                    value = preferences.activeProvider.displayName,
-                    subtitle = preferences.activeModelId,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricCard(
-                    title = "Analyzed Questions",
-                    value = totalQuestions.toString(),
-                    subtitle = "$totalRequests calls • ${formatTokens(totalTokens)}",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Dedicated Local Test Quiz Sandbox Card
-        item {
-            OutlinedCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenTestQuiz)
-                    .testTag("home_test_quiz_card"),
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-            ) {
+            StaggeredEntrance(index = 4) {
                 Row(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                    Text(
+                        text = "Recent",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = glass.textPrimary
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Quiz,
-                            contentDescription = "Local Test Quiz",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Local Test Quiz Sandbox",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = "Practice",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = glass.textMuted,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable(onClick = onOpenTestQuiz)
+                                .padding(horizontal = 4.dp, vertical = 14.dp)
+                                .testTag("home_test_quiz_card")
                         )
-                        Text(
-                            text = "Safely test OCR, verification, floating overlay, and assisted copy mode on synthetic questions.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (recentQuestions.isNotEmpty()) {
+                            Text(
+                                text = "All",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AstraAccent,
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable(onClick = onOpenHistory)
+                                    .padding(horizontal = 4.dp, vertical = 14.dp)
+                                    .testTag("home_view_all_history")
+                            )
+                        }
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Open Test Quiz",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
-
-        // Recent Questions Section
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Recent Questions",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-                if (recentQuestions.isNotEmpty()) {
-                    Text(
-                        text = "View All",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clickable(onClick = onOpenHistory)
-                            .padding(8.dp)
-                    )
                 }
             }
         }
 
         if (recentQuestions.isEmpty()) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(32.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
+                StaggeredEntrance(index = 5) {
+                    GlassCard {
                         Text(
-                            text = "No analyzed questions yet",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = "No scans yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = glass.textPrimary
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Start the Assistant or open the Local Test Quiz to analyze your first question.",
+                            text = "Scan a question or import a screenshot to see verified answers here.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = glass.textMuted
                         )
                     }
                 }
             }
         } else {
-            items(recentQuestions, key = { it.questionId }) { record ->
-                RecentQuestionItem(record = record, onClick = onOpenHistory)
+            itemsIndexed(recentQuestions, key = { _, rec -> rec.questionId }) { idx, record ->
+                StaggeredEntrance(index = 5 + idx) {
+                    RecentScanCard(
+                        record = record,
+                        onClick = { onOpenRecordInSolve(record) }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun MetricCard(
+private fun GlassTileButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    value: String,
     subtitle: String,
+    active: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+    val glass = LocalAstraGlass.current
+    GlassCard(
+        modifier = modifier.defaultMinSize(minHeight = 104.dp),
+        contentPadding = PaddingValues(16.dp),
+        onClick = onClick
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = if (active) glass.success else AstraAccent,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = glass.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = glass.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun RecentQuestionItem(
+private fun RecentScanCard(
     record: HistoryRecord,
     onClick: () -> Unit
 ) {
-    val formatter = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    val glass = LocalAstraGlass.current
+    val agreed = record.verificationStatus == VerificationStatus.ELIGIBLE_FOR_AUTO
+    val answerHeadline = buildRecentAnswerLine(record)
+
+    GlassCard(
+        contentPadding = PaddingValues(16.dp),
+        onClick = onClick
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = record.questionType.displayName,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = formatter.format(Date(record.createdAt)),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = record.questionText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Answer: ${record.answerText} (${(record.confidence * 100).toInt()}%)",
-                style = MaterialTheme.typography.labelMedium,
-                color = AstraSuccess,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = record.questionType.displayName,
+            style = MaterialTheme.typography.bodySmall,
+            color = glass.textMuted
+        )
+        Text(
+            text = record.questionText,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            color = glass.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "$answerHeadline — ${record.checksAgreementLabel()}",
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (agreed) glass.successText else glass.warningText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
-private fun formatTokens(tokens: Long): String = when {
-    tokens >= 1_000_000L -> "${"%.1f".format(tokens / 1_000_000.0)}M tok"
-    tokens >= 1_000L -> "${"%.1f".format(tokens / 1_000.0)}K tok"
-    else -> "$tokens tok"
+private fun buildRecentAnswerLine(record: HistoryRecord): String {
+    val selectedId = record.selectedChoiceIds.firstOrNull()
+    val choice = selectedId?.let { id -> record.choices.firstOrNull { it.id == id } }
+    return when {
+        choice != null -> "${choice.label} · ${choice.text}"
+        record.answerText.isNotBlank() -> record.answerText
+        else -> "Review needed"
+    }
 }

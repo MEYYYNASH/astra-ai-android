@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.BuildConfig
@@ -41,7 +42,10 @@ data class AstraPreferences(
     val privacyAccepted: Boolean = false,
     val githubOwnerRepo: String = BuildConfig.DEFAULT_GITHUB_REPO,
     val scanZone: ScanZone = ScanZone(),
-    val scanZoomFactor: Float = 1.5f
+    val scanZoomFactor: Float = 1.5f,
+    val hapticFeedbackEnabled: Boolean = true,
+    val soundEffectsEnabled: Boolean = true,
+    val lastUpdateCheckedAt: Long = 0L
 ) {
     val activeModelId: String
         get() = selectedModelByProvider[activeProvider.id] ?: activeProvider.defaultModel
@@ -74,6 +78,9 @@ class AstraPreferencesRepository(private val context: Context) {
         val SCAN_ZONE_RIGHT = floatPreferencesKey("scan_zone_right")
         val SCAN_ZONE_BOTTOM = floatPreferencesKey("scan_zone_bottom")
         val SCAN_ZOOM_FACTOR = floatPreferencesKey("scan_zoom_factor")
+        val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback_enabled")
+        val SOUND_EFFECTS = booleanPreferencesKey("sound_effects_enabled")
+        val LAST_UPDATE_CHECKED_AT = longPreferencesKey("last_update_checked_at")
     }
 
     val preferencesFlow: Flow<AstraPreferences> = context.astraDataStore.data.map { prefs ->
@@ -110,7 +117,10 @@ class AstraPreferencesRepository(private val context: Context) {
                 right = prefs[Keys.SCAN_ZONE_RIGHT] ?: 0.94f,
                 bottom = prefs[Keys.SCAN_ZONE_BOTTOM] ?: 0.72f
             ).sanitized(),
-            scanZoomFactor = (prefs[Keys.SCAN_ZOOM_FACTOR] ?: 1.5f).coerceIn(1.0f, 2.5f)
+            scanZoomFactor = (prefs[Keys.SCAN_ZOOM_FACTOR] ?: 1.5f).coerceIn(1.0f, 2.5f),
+            hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
+            soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS] ?: true,
+            lastUpdateCheckedAt = prefs[Keys.LAST_UPDATE_CHECKED_AT] ?: 0L
         )
     }
 
@@ -207,6 +217,18 @@ class AstraPreferencesRepository(private val context: Context) {
         context.astraDataStore.edit {
             it[Keys.SCAN_ZOOM_FACTOR] = zoom.coerceIn(1.0f, 2.5f)
         }
+    }
+
+    suspend fun setHapticFeedbackEnabled(enabled: Boolean) {
+        context.astraDataStore.edit { it[Keys.HAPTIC_FEEDBACK] = enabled }
+    }
+
+    suspend fun setSoundEffectsEnabled(enabled: Boolean) {
+        context.astraDataStore.edit { it[Keys.SOUND_EFFECTS] = enabled }
+    }
+
+    suspend fun setLastUpdateCheckedAt(timestampMs: Long) {
+        context.astraDataStore.edit { it[Keys.LAST_UPDATE_CHECKED_AT] = timestampMs }
     }
 
     suspend fun clearAll() {

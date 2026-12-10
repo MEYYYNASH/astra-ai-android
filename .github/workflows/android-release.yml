@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. v1.0.3 or 1.0.3)"
+        description: "Release tag (e.g. v1.0.5 or 1.0.5)"
         required: false
-        default: "v1.0.3"
+        default: "v1.0.5"
       create_release:
         description: "Publish a GitHub Release with the built APK"
         type: boolean
