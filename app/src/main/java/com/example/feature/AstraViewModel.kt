@@ -18,6 +18,7 @@ import com.example.domain.model.DetectedQuestion
 import com.example.domain.model.HistoryRecord
 import com.example.domain.model.QuestionType
 import com.example.domain.model.ReleaseInfo
+import com.example.domain.model.ScanZone
 import com.example.domain.model.SelectionMode
 import com.example.domain.model.UpdateCheckState
 import com.example.ui.theme.ThemePreference
@@ -283,7 +284,38 @@ class AstraViewModel(
         container.assistantController.attemptAutoSelection(q, a)
     }
 
-    fun startFloatingOverlay(): Boolean = container.floatingAssistantController.startOverlay(appContext)
+    fun setScanZoneEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val current = preferences.value.scanZone
+            container.preferencesRepository.setScanZone(current.copy(enabled = enabled))
+            if (!enabled) {
+                container.floatingAssistantController.setEditingScanZone(false)
+            }
+        }
+    }
+
+    fun resetScanZone() {
+        viewModelScope.launch {
+            container.preferencesRepository.setScanZone(ScanZone(enabled = true))
+        }
+    }
+
+    fun setScanZoomFactor(zoom: Float) {
+        viewModelScope.launch {
+            container.preferencesRepository.setScanZoomFactor(zoom)
+        }
+    }
+
+    fun startFloatingOverlay(): Boolean = container.floatingAssistantController.startOverlay(appContext, openZoneEditor = false)
+    fun openScanZoneEditor(): Boolean {
+        val current = preferences.value.scanZone
+        if (!current.enabled) {
+            viewModelScope.launch {
+                container.preferencesRepository.setScanZone(current.copy(enabled = true))
+            }
+        }
+        return container.floatingAssistantController.startOverlay(appContext, openZoneEditor = true)
+    }
     fun stopFloatingOverlay() = container.floatingAssistantController.stopOverlay(appContext)
 
     // History actions

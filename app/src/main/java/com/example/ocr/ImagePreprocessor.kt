@@ -5,92 +5,138 @@ import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import com.example.domain.model.ScanZone
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Optimizes screenshots for OCR accuracy and memory efficiency:
- * - Scales oversized captures to a bounded dimension while preserving aspect ratio.
- * - Enhances contrast and luminance for blurry or low-contrast screens.
+ * - Optionally crops to the user's custom ScanZone (ROI) BEFORE scaling so small quiz text
+ *   retains maximum resolution and surrounding app chrome is excluded.
+ * - Applies bounded OCR zoom (1.0x–2.5x, capped at MAX_OCR_DIMENSION to prevent OOM and
+ *   overscaling blur artifacts) with clarity-boosting contrast enhancement.
+ * - Preserves full-screen offset + scale factors so OCR bounding boxes map accurately back to screen space.
  * - Computes a lightweight perceptual hash for duplicate frame rejection.
  */
 object ImagePreprocessor {
 
-    private const val MAX_OCR_DIMENSION = 1600
-    private const val MAX_AI_IMAGE_DIMENSION = 1024
+    private const val MAX_OCR_DIMENSION = 2400
+    private const val MAX_AI_IMAGE_DIMENSION = 1280
 
     data class PreprocessedBitmap(
         val bitmap: Bitmap,
         val scaleX: Float,
         val scaleY: Float,
+        val offsetX: Int = 0,
+        val offsetY: Int = 0,
         val frameHash: Long,
         val ownedCopy: Boolean
     )
 
-    fun prepareForOcr(source: Bitmap, enhanceContrast: Boolean = true): PreprocessedBitmap {
-        val srcWidth = source.width.coerceAtLeast(1)
-        val srcHeight = source.height.coerceAtLeast(1)
-        val maxSide = max(srcWidth, srcHeight)
-        val scale = if (maxSide > MAX_OCR_DIMENSION) {
-            MAX_OCR_DIMENSION.toFloat() / maxSide.toFloat()
-        } else {
-            1f
+    fun cropToScanZone(source: Bitmap, scanZone: ScanZone?): Triple<Bitmap, Int, Int> {
+        if (scanZone == null || scanZone.isFullScreen()) {
+            return Triple(source, 0, 0)
         }
+        val safe = scanZone.sanitized()
+        val srcW = source.width.coerceAtLeast(1)
+        val srcH = source.height.coerceAtLeast(1)
 
-        val targetWidth = (srcWidth * scale).toInt().coerceAtLeast(1)
-        val targetHeight = (srcHeight * scale).toInt().coerceAtLeast(1)
+        val cropLeft = (safe.left * srcW).roundToInt().coerceIn(0, (srcW - 32).coerceAtLeast(0))
+        val cropTop = (safe.top * srcH).roundToInt().coerceIn(0, (srcH - 32).coerceAtLeast(0))
+        val cropRight = (safe.right * srcW).roundToInt().coerceIn(cropLeft + 1, srcW)
+        val cropBottom = (safe.bottom * srcH).roundToInt().coerceIn(cropTop + 1, srcH)
 
-        val resized = if (scale < 1f) {
-            Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true)
+        val cropW = (cropRight - cropLeft).coerceAtLeast(1)
+        val cropH = (cropBottom - cropTop).coerceAtLeast(1)
+        if (cropW >= srcW && cropH >= srcH) {
+            return Triple(source, 0, 0)
+        }
+        val cropped = Bitmap.createBitmap(source, cropLeft, cropTop, cropW, cropH)
+        return Triple(cropped, cropLeft, cropTop)
+    }
+
+    fun prepareForOcr(
+        source: Bitmap,
+        enhanceContrast: Boolean = true,
+        scanZone: ScanZone? = null,
+        zoomFactor: Float = 1.0f
+    ): PreprocessedBitmap {
+        val (workingSource, offsetX, offsetY) = cropToScanZone(source, scanZone)
+        val cropW = workingSource.width.coerceAtLeast(1)
+        val cropH = workingSource.height.coerceAtLeast(1)
+
+        // Safe bounded zoom: upscale small cropped text up to 2.5x while capping max dimension at 2400px
+        val requestedZoom = zoomFactor.coerceIn(1.0f, 2.5f)
+        val maxSide = max(cropW, cropH)
+        val maxAllowedScale = MAX_OCR_DIMENSION.toFloat() / maxSide.toFloat()
+        val effectiveScale = min(requestedZoom, maxAllowedScale).coerceAtLeast(0.25f)
+
+        val targetWidth = (cropW * effectiveScale).roundToInt().coerceAtLeast(1)
+        val targetHeight = (cropH * effectiveScale).roundToInt().coerceAtLeast(1)
+
+        val resized = if (targetWidth != cropW || targetHeight != cropH) {
+            Bitmap.createScaledBitmap(workingSource, targetWidth, targetHeight, true)
         } else {
-            source
+            workingSource
         }
 
         val finalBitmap = if (enhanceContrast) {
-            applyContrastEnhancement(resized)
+            applyContrastEnhancement(resized, boostClarity = requestedZoom > 1.25f)
         } else {
             resized
         }
 
-        if (resized !== source && resized !== finalBitmap) {
+        if (workingSource !== source && workingSource !== resized && workingSource !== finalBitmap) {
+            workingSource.recycle()
+        }
+        if (resized !== source && resized !== workingSource && resized !== finalBitmap) {
             resized.recycle()
         }
 
         val hash = computePerceptualHash(finalBitmap)
         return PreprocessedBitmap(
             bitmap = finalBitmap,
-            scaleX = srcWidth.toFloat() / finalBitmap.width.toFloat(),
-            scaleY = srcHeight.toFloat() / finalBitmap.height.toFloat(),
+            scaleX = cropW.toFloat() / finalBitmap.width.toFloat(),
+            scaleY = cropH.toFloat() / finalBitmap.height.toFloat(),
+            offsetX = offsetX,
+            offsetY = offsetY,
             frameHash = hash,
             ownedCopy = finalBitmap !== source
         )
     }
 
-    fun compressForAi(source: Bitmap, quality: Int = 80): ByteArray {
-        val maxSide = max(source.width, source.height).coerceAtLeast(1)
+    fun compressForAi(
+        source: Bitmap,
+        quality: Int = 82,
+        scanZone: ScanZone? = null
+    ): ByteArray {
+        val (cropped, _, _) = cropToScanZone(source, scanZone)
+        val maxSide = max(cropped.width, cropped.height).coerceAtLeast(1)
         val scale = min(1f, MAX_AI_IMAGE_DIMENSION.toFloat() / maxSide.toFloat())
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
-                source,
-                (source.width * scale).toInt().coerceAtLeast(1),
-                (source.height * scale).toInt().coerceAtLeast(1),
+                cropped,
+                (cropped.width * scale).roundToInt().coerceAtLeast(1),
+                (cropped.height * scale).roundToInt().coerceAtLeast(1),
                 true
             )
         } else {
-            source
+            cropped
         }
         return ByteArrayOutputStream().use { out ->
             scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-            if (scaled !== source) scaled.recycle()
+            if (scaled !== cropped && scaled !== source) scaled.recycle()
+            if (cropped !== source) cropped.recycle()
             out.toByteArray()
         }
     }
 
-    private fun applyContrastEnhancement(input: Bitmap): Bitmap {
+    private fun applyContrastEnhancement(input: Bitmap, boostClarity: Boolean): Bitmap {
         val output = Bitmap.createBitmap(input.width, input.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val contrast = 1.22f
+        val contrast = if (boostClarity) 1.32f else 1.22f
         val translate = (-0.5f * contrast + 0.5f) * 255f
         val matrix = ColorMatrix(
             floatArrayOf(

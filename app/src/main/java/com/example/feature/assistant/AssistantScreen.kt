@@ -23,12 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -80,7 +83,11 @@ fun AssistantScreen(
     onImportScreenshot: (android.net.Uri) -> Unit,
     onSelectMode: (SelectionMode) -> Unit,
     onStartOverlay: () -> Boolean,
+    onOpenScanZoneEditor: () -> Boolean,
     onStopOverlay: () -> Unit,
+    onToggleScanZone: (Boolean) -> Unit,
+    onResetScanZone: () -> Unit,
+    onSelectScanZoom: (Float) -> Unit,
     onConfirmManual: () -> Unit,
     onTriggerAutoSelect: () -> Unit,
     onRetry: () -> Unit,
@@ -343,7 +350,122 @@ fun AssistantScreen(
                     ) {
                         Icon(Icons.Filled.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (state.isOverlayActive) "Close Floating Assistant Bubble" else "Launch Floating Assistant Bubble")
+                        Text(if (state.isOverlayActive) "Close Glass Floating Bubble" else "Launch Glass Floating Bubble")
+                    }
+                }
+            }
+        }
+
+        // Custom Scan Zone & Bounded OCR Zoom Card
+        item {
+            val zone = preferences.scanZone
+            val pctW = ((zone.right - zone.left) * 100f).toInt()
+            val pctH = ((zone.bottom - zone.top) * 100f).toInt()
+            val zoomSteps = listOf(1.0f, 1.5f, 2.0f, 2.5f)
+
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.CropFree,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Custom Scan Zone & Zoom",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (zone.enabled) "Active zone: ${pctW}% × ${pctH}% • Touches pass through when locked" else "Full screen capture (enable to crop to question area)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = zone.enabled,
+                            onCheckedChange = onToggleScanZone,
+                            modifier = Modifier.testTag("scan_zone_toggle")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ZoomIn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "OCR Zoom",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        zoomSteps.forEach { step ->
+                            FilterChip(
+                                selected = kotlin.math.abs(preferences.scanZoomFactor - step) < 0.05f,
+                                onClick = { onSelectScanZoom(step) },
+                                label = { Text("${"%.1f".format(step)}x") },
+                                modifier = Modifier.testTag("zoom_chip_${(step * 10).toInt()}")
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Crops inside your custom frame first, then applies bounded clarity zoom (capped at 2400px to keep text sharp without blur or memory spikes).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (!PermissionHelper.hasOverlayPermission(context)) {
+                                    context.startActivity(PermissionHelper.createOverlaySettingsIntent(context))
+                                } else {
+                                    onOpenScanZoneEditor()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .testTag("edit_scan_zone_button"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Filled.CropFree, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Adjust Zone on Screen")
+                        }
+                        if (zone.enabled) {
+                            OutlinedButton(
+                                onClick = onResetScanZone,
+                                modifier = Modifier.height(46.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("Reset")
+                            }
+                        }
                     }
                 }
             }

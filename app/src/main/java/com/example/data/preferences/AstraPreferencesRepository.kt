@@ -5,11 +5,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.BuildConfig
 import com.example.domain.model.AIProviderType
+import com.example.domain.model.ScanZone
 import com.example.domain.model.SelectionMode
 import com.example.ui.theme.ThemePreference
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +39,9 @@ data class AstraPreferences(
     val redactSensitiveData: Boolean = true,
     val saveImageHistory: Boolean = false,
     val privacyAccepted: Boolean = false,
-    val githubOwnerRepo: String = BuildConfig.DEFAULT_GITHUB_REPO
+    val githubOwnerRepo: String = BuildConfig.DEFAULT_GITHUB_REPO,
+    val scanZone: ScanZone = ScanZone(),
+    val scanZoomFactor: Float = 1.5f
 ) {
     val activeModelId: String
         get() = selectedModelByProvider[activeProvider.id] ?: activeProvider.defaultModel
@@ -64,6 +68,12 @@ class AstraPreferencesRepository(private val context: Context) {
         val SAVE_IMAGE_HISTORY = booleanPreferencesKey("save_image_history")
         val PRIVACY_ACCEPTED = booleanPreferencesKey("privacy_accepted")
         val GITHUB_REPO = stringPreferencesKey("github_owner_repo")
+        val SCAN_ZONE_ENABLED = booleanPreferencesKey("scan_zone_enabled")
+        val SCAN_ZONE_LEFT = floatPreferencesKey("scan_zone_left")
+        val SCAN_ZONE_TOP = floatPreferencesKey("scan_zone_top")
+        val SCAN_ZONE_RIGHT = floatPreferencesKey("scan_zone_right")
+        val SCAN_ZONE_BOTTOM = floatPreferencesKey("scan_zone_bottom")
+        val SCAN_ZOOM_FACTOR = floatPreferencesKey("scan_zoom_factor")
     }
 
     val preferencesFlow: Flow<AstraPreferences> = context.astraDataStore.data.map { prefs ->
@@ -92,7 +102,15 @@ class AstraPreferencesRepository(private val context: Context) {
             redactSensitiveData = prefs[Keys.REDACT_SENSITIVE] ?: true,
             saveImageHistory = prefs[Keys.SAVE_IMAGE_HISTORY] ?: false,
             privacyAccepted = prefs[Keys.PRIVACY_ACCEPTED] ?: false,
-            githubOwnerRepo = resolveGithubRepo(prefs[Keys.GITHUB_REPO])
+            githubOwnerRepo = resolveGithubRepo(prefs[Keys.GITHUB_REPO]),
+            scanZone = ScanZone(
+                enabled = prefs[Keys.SCAN_ZONE_ENABLED] ?: false,
+                left = prefs[Keys.SCAN_ZONE_LEFT] ?: 0.06f,
+                top = prefs[Keys.SCAN_ZONE_TOP] ?: 0.18f,
+                right = prefs[Keys.SCAN_ZONE_RIGHT] ?: 0.94f,
+                bottom = prefs[Keys.SCAN_ZONE_BOTTOM] ?: 0.72f
+            ).sanitized(),
+            scanZoomFactor = (prefs[Keys.SCAN_ZOOM_FACTOR] ?: 1.5f).coerceIn(1.0f, 2.5f)
         )
     }
 
@@ -172,6 +190,23 @@ class AstraPreferencesRepository(private val context: Context) {
 
     suspend fun setGithubOwnerRepo(repo: String) {
         context.astraDataStore.edit { it[Keys.GITHUB_REPO] = repo.trim() }
+    }
+
+    suspend fun setScanZone(zone: ScanZone) {
+        val safe = zone.sanitized()
+        context.astraDataStore.edit {
+            it[Keys.SCAN_ZONE_ENABLED] = safe.enabled
+            it[Keys.SCAN_ZONE_LEFT] = safe.left
+            it[Keys.SCAN_ZONE_TOP] = safe.top
+            it[Keys.SCAN_ZONE_RIGHT] = safe.right
+            it[Keys.SCAN_ZONE_BOTTOM] = safe.bottom
+        }
+    }
+
+    suspend fun setScanZoomFactor(zoom: Float) {
+        context.astraDataStore.edit {
+            it[Keys.SCAN_ZOOM_FACTOR] = zoom.coerceIn(1.0f, 2.5f)
+        }
     }
 
     suspend fun clearAll() {

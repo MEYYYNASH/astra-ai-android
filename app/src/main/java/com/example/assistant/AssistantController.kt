@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -167,7 +168,16 @@ class AssistantController(
                     selectionOutcome = null
                 )
             }
-            val frameResult = screenCaptureManager.captureSingleFrame()
+            val frameResult = try {
+                // Temporarily hide overlay & scan zone borders for ~90ms so they never contaminate OCR!
+                if (floatingAssistantController.isRunning.value) {
+                    floatingAssistantController.setHiddenForCapture(true)
+                    delay(90L)
+                }
+                screenCaptureManager.captureSingleFrame()
+            } finally {
+                floatingAssistantController.setHiddenForCapture(false)
+            }
             val bitmap = frameResult.getOrElse { err ->
                 _uiState.update {
                     it.copy(
@@ -299,7 +309,12 @@ class AssistantController(
 
     private suspend fun runPipelineOnBitmap(bitmap: Bitmap, forceRescan: Boolean) {
         val prefs = preferencesRepository.preferencesFlow.first()
-        val ocrResult = ocrManager.analyzeBitmap(bitmap, forceRescan = forceRescan)
+        val ocrResult = ocrManager.analyzeBitmap(
+            bitmap = bitmap,
+            forceRescan = forceRescan,
+            scanZone = prefs.scanZone,
+            zoomFactor = prefs.scanZoomFactor
+        )
 
         val question = when (ocrResult) {
             is OcrPipelineResult.Failed -> {
@@ -327,14 +342,19 @@ class AssistantController(
         }
 
         val savedPath = if (prefs.saveImageHistory) saveOptInScreenshot(bitmap, question.id) else null
-        val imageBytes = if (prefs.includeImageInput) ImagePreprocessor.compressForAi(bitmap) else null
+        val imageBytes = if (prefs.includeImageInput) {
+            ImagePreprocessor.compressForAi(bitmap, scanZone = prefs.scanZone)
+        } else {
+            null
+        }
+        val zoneSummary = if (prefs.scanZone.enabled) "Zone" else "Full"
 
         _uiState.update {
             it.copy(
                 detectedQuestion = question,
                 verifiedAnswer = null,
                 lastImagePath = savedPath,
-                ocrStatus = "Detected ${question.questionType.displayName} • ${question.choices.size} choices • OCR ${(question.ocrConfidence * 100).toInt()}%"
+                ocrStatus = "Detected ${question.questionType.displayName} • ${question.choices.size} choices • $zoneSummary ${"%.1f".format(prefs.scanZoomFactor)}x • OCR ${(question.ocrConfidence * 100).toInt()}%"
             )
         }
 

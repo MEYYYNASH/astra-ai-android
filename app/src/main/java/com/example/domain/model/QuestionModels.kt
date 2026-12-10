@@ -15,6 +15,28 @@ data class ScreenBounds(
     val centerY: Int get() = top + height / 2
 }
 
+/**
+ * Normalized (0f..1f) user-customizable Region of Interest (ROI) for focused OCR scanning.
+ */
+@Serializable
+data class ScanZone(
+    val enabled: Boolean = false,
+    val left: Float = 0.06f,
+    val top: Float = 0.18f,
+    val right: Float = 0.94f,
+    val bottom: Float = 0.72f
+) {
+    fun sanitized(): ScanZone {
+        val l = left.coerceIn(0f, 0.85f)
+        val t = top.coerceIn(0f, 0.85f)
+        val r = right.coerceIn(l + 0.12f, 1f)
+        val b = bottom.coerceIn(t + 0.10f, 1f)
+        return copy(left = l, top = t, right = r, bottom = b)
+    }
+
+    fun isFullScreen(): Boolean = !enabled || (left <= 0.01f && top <= 0.01f && right >= 0.99f && bottom >= 0.99f)
+}
+
 @Serializable
 data class OcrTextBlock(
     val text: String,
